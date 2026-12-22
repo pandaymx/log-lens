@@ -1,6 +1,7 @@
 # log-lens — 多源日志“根因指纹聚类”离线诊断台
 
 [![License](https://img.shields.io/badge/License-MITNC--1.0-orange.svg)](LICENSE)
+[![CI](https://github.com/pandaymx/log-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/pandaymx/log-lens/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Demo-GitHub%20Pages-blue.svg)](https://pandaymx.github.io/log-lens/)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local%20%2F%20Zero%20Upload-brightgreen.svg)](#隐私与安全说明)
 
