@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>log-lens — 多源日志根因指纹聚类离线诊断台</title>
+    <style>/*__LOG_LENS_CSS__*/</style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-logo">LL</div>
+        <div>
+          <span class="brand-name">log-lens</span>
+          <span style="color:var(--text-dim);font-size:12px;margin-left:6px">根因指纹离线诊断台</span>
+        </div>
+        <span class="offline-badge" title="所有解析、聚类、图表渲染与脱敏均在浏览器本地完成，不会向任何服务器发送数据">
+          <span class="offline-dot"></span>纯本地离线 · 数据不出浏览器
+        </span>
+      </div>
+      <div class="topbar-actions">
+        <input type="file" id="fileInput" multiple accept=".log,.txt,.json,.ndjson,.jsonl,.gz,.out,.err" hidden />
+        <button type="button" class="btn" id="btnAddFiles">导入日志文件</button>
+        <button type="button" class="btn" id="btnPaste">粘贴日志</button>
+        <select class="ctrl" id="presetSelect" aria-label="加载内置演练样本">
+          <option value="">内置演练样本…</option>
+          <option value="cascade">6 源级联故障演练包 (~3,600 行)</option>
+          <option value="stress50k">50,000 行性能压测包</option>
+          <option value="nginx">Nginx + Caddy 网关样本</option>
+          <option value="postgres">PostgreSQL 慢查询与死锁</option>
+          <option value="java">Java / Spring Boot 堆栈</option>
+          <option value="go">Go 容器 Panic / 超时</option>
+          <option value="logcat">Android Logcat 崩溃与网络</option>
+        </select>
+        <label class="ctrl-label">
+          慢阈值
+          <select class="ctrl" id="slowThreshold" style="min-width:80px;height:30px">
+            <option value="100">100ms</option>
+            <option value="200" selected>200ms</option>
+            <option value="500">500ms</option>
+            <option value="1000">1s</option>
+          </select>
+        </label>
+        <button type="button" class="btn" id="btnTheme" title="切换深浅色主题">浅色</button>
+        <button type="button" class="btn btn-primary" id="btnQuickSummary" disabled>一键脱敏排障摘要</button>
+      </div>
+    </header>
+
+    <div class="progress-bar" id="progressBar">
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <span id="progressText">准备分析…</span>
+    </div>
+
+    <div class="drag-overlay" id="dragOverlay">
+      <div class="drag-box">
+        释放即可在本地解析日志文件<br />
+        <span style="font-size:13px;font-weight:400;color:var(--text-muted)">支持多选拖入 Nginx / Caddy / PostgreSQL / Java / Go / Logcat 及 .gz 压缩包</span>
+      </div>
+    </div>
+
+    <main class="app-shell">
+      <!-- Empty Welcome Dropzone -->
+      <section class="drop-hero" id="emptyHero">
+        <h1>多源日志「根因指纹聚类」离线诊断台</h1>
+        <p>
+          把任意 Nginx / Caddy 日志、PostgreSQL 慢查询、Java / Go 容器堆栈或 Android Logcat 直接拖入本页面，
+          纯本地瞬间将几万行报错聚合成几类根因，绘制状态码与延迟 P50 / P95 / P99 分布瀑布图，并一键生成脱敏排障摘要。
+        </p>
+        <div class="source-chips">
+          <span class="src-chip"><span class="src-dot" style="background:#22c55e"></span>Nginx Access / Error</span>
+          <span class="src-chip"><span class="src-dot" style="background:#14b8a6"></span>Caddy v2 JSON</span>
+          <span class="src-chip"><span class="src-dot" style="background:#3b82f6"></span>PostgreSQL 慢查询 / 锁</span>
+          <span class="src-chip"><span class="src-dot" style="background:#f59e0b"></span>Java / Spring 堆栈</span>
+          <span class="src-chip"><span class="src-dot" style="background:#06b6d4"></span>Go Zap / Gin / Panic</span>
+          <span class="src-chip"><span class="src-dot" style="background:#a855f7"></span>Android Logcat / ANR</span>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" id="heroDemoBtn" style="height:38px;padding:0 18px;font-size:13px">
+            立即体验：6 源级联故障演练包
+          </button>
+          <button type="button" class="btn" id="heroUploadBtn" style="height:38px;padding:0 16px;font-size:13px">
+            选择本地日志文件 (.log / .gz)
+          </button>
+          <button type="button" class="btn" id="heroStressBtn" style="height:38px;padding:0 16px;font-size:13px">
+            压测：50,000 行秒级聚类
+          </button>
+        </div>
+        <div class="hero-meta">
+          零外部 CDN · 零后端上传 · 内置 Web Worker 异步解析与虚拟滚动 · 可直接双击 HTML 离线使用
+        </div>
+      </section>
+
+      <!-- Workspace (shown after analysis) -->
+      <div id="workspace" hidden>
+        <div class="files-bar">
+          <div class="file-pills" id="filePills"></div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" class="btn btn-sm" id="btnAppendFiles">+ 追加文件</button>
+            <button type="button" class="btn btn-sm" id="btnClear">清空会话</button>
+          </div>
+        </div>
+
+        <nav class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="overview">
+            根因诊断总览 &amp; 瀑布图
+          </button>
+          <button type="button" class="tab-btn" data-tab="clusters">
+            根因指纹聚类 <span class="tab-count num" id="tabClusterCount">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="explorer">
+            日志明细检视 <span class="tab-count num" id="tabRecordCount">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="summary">
+            脱敏排障摘要
+          </button>
+        </nav>
+
+        <!-- Tab 1: Overview & Waterfall -->
+        <section class="panel active" id="panel-overview">
+          <div class="kpi-grid" id="kpiGrid"></div>
+          <div class="correlation-list" id="correlationList"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">错误爆发与延迟 P95 / P99 时间轴</div>
+                <div class="card-sub">柱状为事件量与异常量，折线为同窗口延迟分位；点击任意时间窗可跳转到日志明细筛选</div>
+              </div>
+              <div class="legend">
+                <span class="legend-item"><span class="legend-dot" style="background:var(--accent);opacity:0.45"></span>总事件</span>
+                <span class="legend-item"><span class="legend-dot" style="background:var(--err)"></span>异常数</span>
+                <span class="legend-item"><span class="legend-dot" style="background:var(--p95)"></span>P95</span>
+                <span class="legend-item"><span class="legend-dot" style="background:var(--p99)"></span>P99</span>
+              </div>
+            </div>
+            <div class="chart-wrap" id="timelineChart"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">HTTP 状态码分布</div>
+                  <div class="card-sub">点击色段或状态码标签可联动筛选日志明细</div>
+                </div>
+              </div>
+              <div id="statusChart"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">全局延迟分桶直方图</div>
+                  <div class="card-sub">蓝色为正常耗时，红色为触发异常/慢阈值请求</div>
+                </div>
+              </div>
+              <div class="chart-wrap" id="histogramChart"></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <div class="card-head">
+              <div>
+                <div class="card-title">延迟 P50 / P95 / P99 分布瀑布图</div>
+                <div class="card-sub">细线为 Min–Max 范围，蓝/橙/红条分别表示 Min→P50、P50→P95、P95→P99，橙色虚线为当前慢阈值</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div class="legend">
+                  <span class="legend-item"><span class="legend-dot" style="background:var(--p50)"></span>P50</span>
+                  <span class="legend-item"><span class="legend-dot" style="background:var(--p95)"></span>P95</span>
+                  <span class="legend-item"><span class="legend-dot" style="background:var(--p99)"></span>P99</span>
+                </div>
+                <select class="ctrl" id="waterfallSort" style="height:26px;font-size:11px">
+                  <option value="p99">按 P99 降序</option>
+                  <option value="p95">按 P95 降序</option>
+                  <option value="p50">按 P50 降序</option>
+                  <option value="count">按请求数降序</option>
+                  <option value="errorRate">按错误率降序</option>
+                </select>
+              </div>
+            </div>
+            <div class="wf-table-scroll">
+              <div class="chart-wrap" id="waterfallChart"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Top 5 高优先级根因速览</div>
+              <button type="button" class="btn btn-sm" id="btnGotoClusters">查看全部聚类 →</button>
+            </div>
+            <div id="topClustersPreview"></div>
+          </div>
+        </section>
+
+        <!-- Tab 2: Root-Cause Clusters -->
+        <section class="panel" id="panel-clusters">
+          <div class="filter-bar">
+            <input type="text" class="ctrl" id="clusterSearch" placeholder="搜索指纹 ID、异常类、SQL 或关键词…" style="min-width:245px" />
+            <select class="ctrl" id="clusterSourceFilter">
+              <option value="all">全部日志源</option>
+            </select>
+            <select class="ctrl" id="clusterSort">
+              <option value="severity">按严重度排序</option>
+              <option value="count">按频次降序</option>
+              <option value="p99">按 P99 延迟降序</option>
+              <option value="recent">按最近发生排序</option>
+            </select>
+            <span id="clusterFilterMeta" style="font-size:11.5px;color:var(--text-dim)"></span>
+          </div>
+          <div class="cluster-layout">
+            <div class="cluster-list" id="clusterList"></div>
+            <aside class="inspector" id="clusterInspector">
+              <div class="empty-state">点击左侧任意根因指纹聚类以查看栈帧、诊断建议与脱敏样本。</div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Tab 3: Virtualized Log Explorer -->
+        <section class="panel" id="panel-explorer">
+          <div class="filter-bar">
+            <input type="text" class="ctrl" id="logSearch" placeholder="检索日志内容（支持关键词或 /正则/）…" style="min-width:250px" />
+            <select class="ctrl" id="logSourceFilter">
+              <option value="all">全部日志源</option>
+            </select>
+            <select class="ctrl" id="logLevelFilter">
+              <option value="all">全部级别</option>
+              <option value="ERRORS">仅异常 / 慢请求</option>
+              <option value="FATAL">FATAL</option>
+              <option value="ERROR">ERROR</option>
+              <option value="WARN">WARN</option>
+              <option value="INFO">INFO</option>
+            </select>
+            <input type="text" class="ctrl" id="logStatusFilter" placeholder="状态码/类如 504 或 5xx" style="min-width:130px;width:140px" />
+            <button type="button" class="btn btn-sm" id="btnResetLogFilters">重置筛选</button>
+            <span id="logCountMeta" style="font-size:11.5px;color:var(--text-dim)"></span>
+          </div>
+          <div id="activeClusterFilterBanner" style="display:none;margin-bottom:8px"></div>
+          <div class="vlog-header">
+            <div>时间</div>
+            <div>来源</div>
+            <div>级别</div>
+            <div>状态码</div>
+            <div>耗时</div>
+            <div>摘要消息 / 指纹</div>
+          </div>
+          <div class="vlog-viewport" id="vlogViewport"></div>
+          <div class="card" id="logDetailBox" style="margin-top:10px;display:none"></div>
+        </section>
+
+        <!-- Tab 4: Redacted Summary Studio -->
+        <section class="panel" id="panel-summary">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">一键脱敏排障摘要工坊</div>
+                <div class="card-sub">本地规则自动擦除敏感凭据与个人隐私，可直接复制粘贴至工单、飞书/钉钉群或发给 AI 助手进一步分析</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <label class="ctrl-label">
+                  Top N
+                  <select class="ctrl" id="summaryTopN" style="height:28px;min-width:68px">
+                    <option value="5">5</option>
+                    <option value="10" selected>10</option>
+                    <option value="20">20</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-primary" id="btnCopyMd">复制脱敏 Markdown</button>
+                <button type="button" class="btn" id="btnDownloadMd">下载 .md</button>
+                <button type="button" class="btn" id="btnDownloadJson">导出脱敏 .json</button>
+              </div>
+            </div>
+            <div class="rule-chips" id="redactionRules"></div>
+            <div id="redactionAuditBar" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:12px"></div>
+            <pre class="summary-pre" id="summaryPreview"></pre>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Paste Modal -->
+    <div class="modal-backdrop" id="pasteModal">
+      <div class="modal">
+        <div class="card-head" style="margin-bottom:4px">
+          <div class="card-title">直接粘贴任意日志文本</div>
+          <button type="button" class="btn btn-sm" id="btnClosePaste">关闭</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <input type="text" class="ctrl" id="pasteName" value="pasted-incident.log" placeholder="虚拟文件名" />
+          <select class="ctrl" id="pasteSourceHint">
+            <option value="auto">自动识别格式</option>
+            <option value="nginx">Nginx Access / Error</option>
+            <option value="caddy">Caddy v2 JSON</option>
+            <option value="postgres">PostgreSQL 慢查询 / 错误</option>
+            <option value="java">Java / Spring Boot</option>
+            <option value="go">Go (Zap / Gin / Panic)</option>
+            <option value="logcat">Android Logcat</option>
+            <option value="generic">通用文本日志</option>
+          </select>
+        </div>
+        <textarea id="pasteTextarea" placeholder="粘贴 Nginx / Caddy / PostgreSQL / Java / Go / Logcat 日志…"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn" id="btnCancelPaste">取消</button>
+          <button type="button" class="btn btn-primary" id="btnSubmitPaste">解析并聚类</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="chart-tooltip" id="chartTooltip"></div>
+    <div class="toast" id="toast"></div>
+
+    <script>/*__LOG_LENS_JS__*/</script>
+  </body>
+</html>
